@@ -1,0 +1,15 @@
+# Python / environment
+venv/
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets
+.env
+
+# Packaged kit (rebuilt from the source files)
+kit.zip
+
+# Optional: local small-model run from the RTX 3050, not T4 evidence
+results/run_baseline_small.json
