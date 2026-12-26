@@ -34,6 +34,25 @@ def pressure_p95_ttft(trial):
     return nearest_rank_p95(ttfts)
 
 
+def burst_p95_ttft(trial):
+    ttfts = [
+        times[0] - trial["scheduled_arrival_ms"][request_id]
+        for request_id, times in trial["commit_ms"].items()
+    ]
+    return nearest_rank_p95(ttfts)
+
+
+def pressure_p95_worst_gap(trial):
+    gap_values = []
+    for request_id in ("s0", "s1", "s2", "s3"):
+        commits = trial["commit_ms"][request_id]
+        gap_values.append(max(
+            (later - earlier for earlier, later in zip(commits, commits[1:])),
+            default=0.0,
+        ))
+    return nearest_rank_p95(gap_values)
+
+
 def median_metric(run, workload, metric):
     return statistics.median(metric(trial) for trial in run["workloads"][workload])
 
@@ -116,6 +135,24 @@ def main():
                 outputs_match(ref, got) for ref, got in zip(ref_trials, got_trials)
             ]
 
+        workload_metrics = {}
+        for workload, metric in (
+            ("burst", burst_p95_ttft),
+            ("pressure", pressure_p95_worst_gap),
+        ):
+            baseline_value = median_metric(baseline, workload, metric)
+            candidate_value = median_metric(candidate, workload, metric)
+            ratio = candidate_value / baseline_value
+            normalized_score = 20 * min(1, baseline_value / (
+                2 * max(0.001, candidate_value)
+            ))
+            workload_metrics[workload] = (
+                baseline_value,
+                candidate_value,
+                ratio,
+                normalized_score,
+            )
+
         ratios = {
             "burst_makespan": median_metric(candidate, "burst", makespan) / baseline_burst,
             "pressure_makespan": median_metric(candidate, "pressure", makespan) / baseline_pressure_span,
@@ -128,6 +165,14 @@ def main():
         print(f"{label}: variant={config['variant']} BATCH={config['batch']} "
               f"SAMELEN={config['samelen']} PREFILL_CHUNK={config['prefill_chunk']}")
         print(f"  exact tokens: burst={exact['burst']} pressure={exact['pressure']}")
+        baseline_burst_ttft, candidate_burst_ttft, burst_ttft_ratio, burst_score = workload_metrics["burst"]
+        print("  burst median p95 TTFT: "
+              f"baseline={baseline_burst_ttft:.3f} ms candidate={candidate_burst_ttft:.3f} ms "
+              f"ratio={burst_ttft_ratio:.3f} normalized_score={burst_score:.3f}")
+        baseline_pressure_gap, candidate_pressure_gap, pressure_gap_ratio, pressure_score = workload_metrics["pressure"]
+        print("  pressure median p95 worst gap: "
+              f"baseline={baseline_pressure_gap:.3f} ms candidate={candidate_pressure_gap:.3f} ms "
+              f"ratio={pressure_gap_ratio:.3f} normalized_score={pressure_score:.3f}")
         print("  guard ratios (must each be <= 1.25): "
               + ", ".join(f"{name}={ratio:.3f}" for name, ratio in ratios.items()))
         print(f"  result: {'PASS' if exact_pass and guards_pass else 'FAIL'}")

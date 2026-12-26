@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Callable, Literal, Protocol, TypedDict
 if TYPE_CHECKING:
     from transformers import Qwen2ForCausalLM
 
-BATCH = os.environ.get("BATCH", "0") == "1"
-SAMELEN = os.environ.get("SAMELEN", "1") == "1"
+BATCH = os.environ.get("BATCH", "1") == "1"
+SAMELEN = os.environ.get("SAMELEN", "0") == "1"
 PREFILL_CHUNK = os.environ.get("PREFILL_CHUNK", "128")
 if PREFILL_CHUNK != "adaptive":
     PREFILL_CHUNK = int(PREFILL_CHUNK)
