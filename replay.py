@@ -1,4 +1,5 @@
 import argparse, importlib, json, os, time, torch, transformers
+from pathlib import Path
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 ap = argparse.ArgumentParser()
@@ -7,6 +8,7 @@ ap.add_argument("--module", default="submission")    # which file holds make_eng
 ap.add_argument("--variant", default="optimized")    # passed to make_engine
 ap.add_argument("--label", default="baseline")       # name used in the results file
 ap.add_argument("--trials", type=int, default=3)
+ap.add_argument("--results", type=Path, default=Path("results"))
 args = ap.parse_args()
 
 mod = importlib.import_module(args.module)
@@ -55,7 +57,7 @@ def run(reqs, ctx, steady_ids=(), delayed=()):
             time.sleep(max(0, pending[0]["arrival_ms"] - now()) / 1000)
             continue
         eng.step(due, emit)
-    return out, times, sched, eng.diagnostics
+    return out, times, sched, getattr(eng, "diagnostics", {})
 
 data = json.load(open("public-inputs.json"))
 warm = [{"request_id": "w0", "arrival_ms": 0, "prompt_ids": [17] * 32, "output_tokens": 3},
@@ -93,16 +95,16 @@ for trial in range(args.trials):
     print(f"trial {trial}: burst p95 TTFT {ttft[11]:.0f} ms | pressure p95 worst gap {gaps[3]:.0f} ms")
     for label, run_data in (("burst", b), ("pressure", p)):
         metrics = run_data["debug_metrics"]
-        steps = metrics["forwards_per_step"]
+        steps = metrics.get("forwards_per_step", [])
         mean_forwards = sum(steps) / len(steps) if steps else 0.0
-        max_queue_wait = max(metrics["queue_wait_ms"].values(), default=0.0)
+        max_queue_wait = max(metrics.get("queue_wait_ms", {}).values(), default=0.0)
         print(f"  {label} debug: {len(steps)} steps, "
               f"{mean_forwards:.2f} forwards/step, "
               f"max queue wait {max_queue_wait:.3f} ms, "
               f"margin fallbacks {metrics.get('margin_fallbacks', 0)}")
     results["burst"].append(b); results["pressure"].append(p)
 
-os.makedirs("results", exist_ok=True)
+args.results.mkdir(parents=True, exist_ok=True)
 env = {"gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
        "transformers": transformers.__version__, "target_revision": rev}
 run_config = {
@@ -118,7 +120,7 @@ run_config = {
     "margin_fallback": os.environ.get("MARGIN_FALLBACK", "1"),
     "margin_threshold": getattr(mod, "MARGIN_THRESHOLD", None),
 }
-fn = f"results/run_{args.label}{'_small' if args.small else ''}.json"
+fn = args.results / f"run_{args.label}{'_small' if args.small else ''}.json"
 with open(fn, "w", encoding="utf-8") as f:
     json.dump({"environment": env, "run_config": run_config, "workloads": results}, f)
 print("saved", fn)

@@ -68,11 +68,13 @@ The supplied pair is for practice. Official judging uses four private traces per
 
 Make your repository public before the submission deadline. Provide the GitHub URL and commit SHA as described in the event announcement. Include the hand-typed `report.pdf`, your raw `results/practice.json` measured on a Colab T4, and a documented command to rerun the experiment.
 
-Generate the required combined public practice artifact on a T4 with:
+Generate the required combined public practice artifact on a T4 with this one command, after running the T4 setup and preparing `public-inputs.json`:
 
 ```bash
 python practice.py --trials 3 --results results
 ```
+
+The runner measures the supplied target-only reference as `baseline`, the batched engine with `BATCH=1 SAMELEN=0 PREFILL_CHUNK=128 MARGIN_FALLBACK=1` as `optimized`, and that same optimized engine with only `BATCH=0` as `ablation`. Each workload and variant gets three independently warmed trials; peak GPU memory is reset after each two-request warmup and before its timed replay. The runner validates required fields and trial counts before writing `results/practice.json`.
 
 ## References
 
