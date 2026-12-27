@@ -46,6 +46,18 @@ python test_exactness.py --input public-inputs.json --variants ablation optimize
 
 The test computes each reference sequence independently, using 128-token prompt chunks, lowest-ID greedy tie-breaking, and the full requested output count even after EOS. It prints each request's first mismatch position and exits nonzero if any sequence differs. It also checks `adapter-canary.json` against a synthetic model to exercise tie handling and continuing after EOS. Passing these public tests is useful evidence, not a guarantee of matching the hidden judge suite.
 
+## Diagnose fixed-seed stress mismatches
+
+`stress_exactness.py` accepts CLI overrides, which are applied before importing `submission.py` (the adapter reads its environment settings at import time):
+
+```bash
+python stress_exactness.py 2 --batch 1 --samelen 0 --chunk 128
+python stress_exactness.py 2 --only 17 --batch 1 --samelen 0 --chunk 128
+python stress_exactness.py 2 --only 17 --batch 1 --samelen 0 --chunk 64
+```
+
+`--only` accepts either a request number or full ID, such as `17` or `stress-17`. For the full run, the diagnostic prints the focus request's co-batched streams and cache lengths; on mismatch it prints the reference and batched top-two token scores and margins at the first differing output position. Environment variables `BATCH`, `SAMELEN`, and `PREFILL_CHUNK` are used as defaults when their CLI arguments are omitted. The optimized engine currently clamps chunks to `MIN_CHUNK=64`, so `--chunk 32` is reported as a request but executes with a 64-token minimum; it is not a true 32-token experiment.
+
 ## Evaluation scope
 
 The supplied pair is for practice. Official judging uses four private traces per benchmark family, with varied valid inputs and arrivals, with a scoring split of 70 numerical / 20 report / 10 live points. Read the evaluation envelope in the problem statement and aggregation rules in the scoring document. You do not need private fixtures to prepare a valid submission.
