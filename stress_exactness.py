@@ -95,7 +95,11 @@ def run_engine(module, model, requests, trace_request_id):
     def traced_forward(*args, **kwargs):
         output = original_forward(*args, **kwargs)
         record = current_batch[0]
-        if record is not None:
+        if (
+            record is not None
+            and "top2" not in record
+            and output.logits.shape[0] == len(record["members"])
+        ):
             record["top2"] = [
                 top_two(row) for row in output.logits[:, -1, :]
             ]
@@ -154,7 +158,7 @@ def run_engine(module, model, requests, trace_request_id):
                 len(actual[request_id]) == expected_counts[request_id]
                 for request_id in expected_counts
             ):
-                return actual, batch_trace
+                return actual, batch_trace, engine.diagnostics
         raise AssertionError("Engine failed to finish within 10000 steps")
     finally:
         model.forward = original_forward
@@ -206,6 +210,12 @@ def main():
         default=int(os.environ.get("PREFILL_CHUNK", "128")),
         help="Override PREFILL_CHUNK for the adapter; reference always uses 128",
     )
+    parser.add_argument(
+        "--margin-fallback",
+        choices=("0", "1"),
+        default=os.environ.get("MARGIN_FALLBACK", "1"),
+        help="Enable ambiguous-logit single-request fallback (default: 1)",
+    )
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -217,11 +227,14 @@ def main():
     os.environ["BATCH"] = args.batch
     os.environ["SAMELEN"] = args.samelen
     os.environ["PREFILL_CHUNK"] = str(args.chunk)
+    os.environ["MARGIN_FALLBACK"] = args.margin_fallback
     module = importlib.import_module("submission")
 
     print(
         f"Adapter settings: BATCH={module.BATCH} SAMELEN={module.SAMELEN} "
-        f"PREFILL_CHUNK={module.PREFILL_CHUNK}; seed={args.seed}"
+        f"PREFILL_CHUNK={module.PREFILL_CHUNK} "
+        f"MARGIN_FALLBACK={module.MARGIN_FALLBACK} "
+        f"MARGIN_THRESHOLD={module.MARGIN_THRESHOLD}; seed={args.seed}"
     )
     if args.chunk < getattr(module, "MIN_CHUNK", 64):
         print(
@@ -256,7 +269,7 @@ def main():
                 model, request["prompt_ids"], request["output_tokens"]
             )
         )
-    actual, batch_trace = run_engine(
+    actual, batch_trace, diagnostics = run_engine(
         module, model, requests, trace_request_id="stress-17"
     )
 
@@ -335,6 +348,7 @@ def main():
                         f"{matching_batch['top2'][batch_index]}"
                     )
 
+    print(f"Margin fallbacks: {diagnostics['margin_fallbacks']}")
     if not all_passed:
         raise SystemExit(1)
     print(f"ALL {len(requests)} STRESS EXACTNESS CHECKS PASSED")

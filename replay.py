@@ -98,7 +98,8 @@ for trial in range(args.trials):
         max_queue_wait = max(metrics["queue_wait_ms"].values(), default=0.0)
         print(f"  {label} debug: {len(steps)} steps, "
               f"{mean_forwards:.2f} forwards/step, "
-              f"max queue wait {max_queue_wait:.3f} ms")
+              f"max queue wait {max_queue_wait:.3f} ms, "
+              f"margin fallbacks {metrics.get('margin_fallbacks', 0)}")
     results["burst"].append(b); results["pressure"].append(p)
 
 os.makedirs("results", exist_ok=True)
@@ -114,6 +115,8 @@ run_config = {
     "samelen": os.environ.get("SAMELEN", "0"),
     "budget_ms": os.environ.get("BUDGET_MS", "250"),
     "prefill_chunk": os.environ.get("PREFILL_CHUNK", "adaptive"),
+    "margin_fallback": os.environ.get("MARGIN_FALLBACK", "1"),
+    "margin_threshold": getattr(mod, "MARGIN_THRESHOLD", None),
 }
 fn = f"results/run_{args.label}{'_small' if args.small else ''}.json"
 with open(fn, "w", encoding="utf-8") as f:

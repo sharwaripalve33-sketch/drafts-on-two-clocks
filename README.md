@@ -58,6 +58,8 @@ python stress_exactness.py 2 --only 17 --batch 1 --samelen 0 --chunk 64
 
 `--only` accepts either a request number or full ID, such as `17` or `stress-17`. For the full run, the diagnostic prints the focus request's co-batched streams and cache lengths; on mismatch it prints the reference and batched top-two token scores and margins at the first differing output position. Environment variables `BATCH`, `SAMELEN`, and `PREFILL_CHUNK` are used as defaults when their CLI arguments are omitted. The optimized engine currently clamps chunks to `MIN_CHUNK=64`, so `--chunk 32` is reported as a request but executes with a 64-token minimum; it is not a true 32-token experiment.
 
+Optimized batched decoding uses `MARGIN_FALLBACK=1` by default. When the batched top-two logit gap is below `MARGIN_THRESHOLD` (currently `0.05`), only that request is decoded again alone using its original pre-batch KV cache. Set `MARGIN_FALLBACK=0` or pass `--margin-fallback 0` to `stress_exactness.py` to disable the mechanism for a controlled ablation. Replay JSON records the fallback count and threshold; stress-test output prints the count as well. This fallback is a safeguard that must still be checked against the exactness oracle and timed on the T4.
+
 ## Evaluation scope
 
 The supplied pair is for practice. Official judging uses four private traces per benchmark family, with varied valid inputs and arrivals, with a scoring split of 70 numerical / 20 report / 10 live points. Read the evaluation envelope in the problem statement and aggregation rules in the scoring document. You do not need private fixtures to prepare a valid submission.

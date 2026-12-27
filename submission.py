@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 BATCH = os.environ.get("BATCH", "1") == "1"
 SAMELEN = os.environ.get("SAMELEN", "0") == "1"
+MARGIN_FALLBACK = os.environ.get("MARGIN_FALLBACK", "1") == "1"
+MARGIN_THRESHOLD = 0.05
 PREFILL_CHUNK = os.environ.get("PREFILL_CHUNK", "128")
 if PREFILL_CHUNK != "adaptive":
     PREFILL_CHUNK = int(PREFILL_CHUNK)
@@ -59,6 +61,7 @@ class BaselineEngine: #simple version of the request processor. It keeps track o
             "forwards_per_step": [],
             "tokens_per_forward": [],
             "queue_wait_ms": {},
+            "margin_fallbacks": 0,
         }
         self._current_tokens_per_forward = None
 
@@ -147,6 +150,7 @@ class OptimizedEngine(BaselineEngine):  #optimized engine still generates tokens
         return out.logits[:, -1, :].argmax(dim=-1).item()
 
     def _batched_decode(self, reqs):
+        original_caches = [r.cache for r in reqs]
         lens = [r.cache.layers[0].keys.shape[2] for r in reqs]   # tokens cached per request
         L, B = max(lens), len(reqs)
         data = []
@@ -167,12 +171,24 @@ class OptimizedEngine(BaselineEngine):  #optimized engine still generates tokens
         self._record_forward(ids.numel())
         out = self.model(input_ids=ids, attention_mask=mask, position_ids=pos,
                          past_key_values=DynamicCache(ddp_cache_data=data), use_cache=True)
+        logits = out.logits[:, -1, :]
+        tokens = logits.argmax(dim=-1).tolist()
+        gaps = None
+        if MARGIN_FALLBACK:
+            top2 = torch.topk(logits, k=2, dim=-1).values.float()
+            gaps = top2[:, 0] - top2[:, 1]
+
         for b, (r, n) in enumerate(zip(reqs, lens)):             # give each request its cache back
-            r.cache = DynamicCache(ddp_cache_data=[
-                (lay.keys[b:b + 1, :, L - n:, :].contiguous(),
-                 lay.values[b:b + 1, :, L - n:, :].contiguous())
-                for lay in out.past_key_values.layers])
-        return out.logits[:, -1, :].argmax(dim=-1).tolist()
+            if gaps is not None and gaps[b].item() < MARGIN_THRESHOLD:
+                r.cache = original_caches[b]
+                tokens[b] = self._forward(r, [r.last])
+                self.diagnostics["margin_fallbacks"] += 1
+            else:
+                r.cache = DynamicCache(ddp_cache_data=[
+                    (lay.keys[b:b + 1, :, L - n:, :].contiguous(),
+                     lay.values[b:b + 1, :, L - n:, :].contiguous())
+                    for lay in out.past_key_values.layers])
+        return tokens
 
     @torch.no_grad()
     def step(self, arrivals, emit):  #request handeling
